@@ -46,6 +46,7 @@ export default function App() {
   const [listening, setListening] = useState(false);
   const [selected, setSelected] = useState(null);
   const [health, setHealth] = useState(null);
+  const [reading, setReading] = useState(null);
   const wsRef = useRef(null);
 
   const refresh = useCallback(async () => {
@@ -152,6 +153,8 @@ export default function App() {
         <nav className="tabs">
           {[
             ["books", "Libros"],
+            ["library", "Biblioteca"],
+            ["lists", "Listas"],
             ["history", "Historial"],
             ["sources", "Fuentes"],
             ["settings", "Ajustes"],
@@ -176,7 +179,7 @@ export default function App() {
                   onKeyDown={(e) => e.key === "Enter" && submit()}
                 />
                 <button className="mic" onClick={startVoice} title="Dictar por voz">
-                  {listening ? "ğŸ”´" : "ğŸ™ï¸"}
+                  {listening ? "ğŸ”´" : "ğŸ™ï¸"}
                 </button>
                 <button className="primary" onClick={submit}>
                   Buscar y descargar
@@ -231,8 +234,11 @@ export default function App() {
       )}
 
       {tab === "history" && <History jobs={jobs} />}
+      {tab === "library" && <Library onRead={(item) => setReading(item)} />}
+      {tab === "lists" && <Lists />}
       {tab === "sources" && <Sources sources={sources} onChanged={refresh} />}
       {tab === "settings" && <Settings settings={settings} onSave={async (patch) => { await api("/settings", { method: "PUT", body: JSON.stringify(patch) }); refresh(); }} />}
+      {reading && <Reader item={reading} onClose={() => setReading(null)} />}
     </div>
   );
 
@@ -254,6 +260,14 @@ function Detail({ job, onChoose }) {
       .catch(() => setEvents([]));
   }, [job.id, job.status]);
 
+  const groups = Object.values(
+    (job.candidates || []).reduce((acc, c) => {
+      const k = c.work_key || c.id;
+      (acc[k] = acc[k] || []).push(c);
+      return acc;
+    }, {})
+  );
+
   return (
     <div className="card detail">
       <h2>Detalle</h2>
@@ -272,20 +286,27 @@ function Detail({ job, onChoose }) {
 
       {job.status === "needs_input" && job.candidates.length > 0 && (
         <div className="candidates">
-          <h3>Â¿CuÃ¡l es la correcta?</h3>
-          {job.candidates.map((c) => (
-            <div key={c.id} className="cand">
-              <div>
-                <strong>{c.title}</strong> {c.year ? `(${c.year})` : ""} {c.author ? `Â· ${c.author}` : ""}
+          <h3>¿Cuál es la correcta?</h3>
+          {groups.map((list, gi) => {
+            const best = list[0];
+            return (
+              <div key={gi} className="cand">
+                <div>
+                  <strong>{best.title}</strong> {best.year ? `(${best.year})` : ""}{" "}
+                  {best.author ? `· ${best.author}` : ""}
+                </div>
+                <div className="muted">
+                  {[best.language, best.format, best.license].filter(Boolean).join(" · ")}
+                  {list.length > 1 ? ` · ${list.length} ediciones` : ""}
+                </div>
+                {list.map((c) => (
+                  <button key={c.id} className="primary" onClick={() => onChoose(c.id)}>
+                    Elegir {c.format || c.source || c.id} · score {c.score}
+                  </button>
+                ))}
               </div>
-              <div className="muted">
-                {[c.language, c.format, c.license, `score ${c.score}`, c.source].filter(Boolean).join(" Â· ")}
-              </div>
-              <button className="primary" onClick={() => onChoose(c.id)}>
-                Elegir este
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -419,6 +440,223 @@ function Settings({ settings, onSave }) {
       <button className="primary" onClick={() => onSave(form)}>
         Guardar
       </button>
+    </div>
+  );
+}
+function Library({ onRead }) {
+  const [groups, setGroups] = useState([]);
+  useEffect(() => {
+    api("/library?group=1").then(setGroups).catch(() => setGroups([]));
+  }, []);
+  if (!groups.length) {
+    return <div className="card muted">Tu biblioteca esta vacia. Descarga un libro desde la pestana Libros.</div>;
+  }
+  return (
+    <div className="card">
+      <h2>Biblioteca</h2>
+      <div className="library-grid">
+        {groups.map((g) => (
+          <div key={g.key} className="book-card">
+            {g.best.cover ? (
+              <img src={g.best.cover} alt="" className="book-cover" />
+            ) : (
+              <div className="book-cover placeholder">??</div>
+            )}
+            <div className="book-info">
+              <strong>{g.title}</strong>
+              {g.author && <span className="muted">{g.author}</span>}
+              <span className="muted">{[g.best.format, g.best.language].filter(Boolean).join(" · ")}</span>
+              {g.editions.length > 1 && <span className="badge">{g.editions.length} ediciones</span>}
+              <button className="primary" onClick={() => onRead(g.best)}>
+                Leer
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Reader({ item, onClose }) {
+  const viewRef = useRef(null);
+  const renditionRef = useRef(null);
+  const currentText = useRef("");
+  const speakingRef = useRef(false);
+  const [speaking, setSpeaking] = useState(false);
+  const supported = typeof window !== "undefined" && "speechSynthesis" in window;
+
+  const speak = (text) => {
+    if (!supported || !text) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = item.language === "es" ? "es-ES" : "en-US";
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const ePub = (await import("epubjs")).default;
+      if (cancelled || !viewRef.current) return;
+      const book = ePub(`/library/${item.jobId}/file`);
+      const rendition = book.renderTo(viewRef.current, { width: "100%", height: "100%", spread: "none" });
+      renditionRef.current = rendition;
+      rendition.on("rendered", (section) => {
+        const t = typeof section.text === "function" ? section.text() : section.text;
+        currentText.current = t || "";
+        if (speakingRef.current) speak(currentText.current);
+      });
+      await rendition.display();
+    })();
+    return () => {
+      cancelled = true;
+      if (supported) window.speechSynthesis.cancel();
+    };
+  }, [item.jobId]);
+
+  const toggleSpeak = () => {
+    if (!supported) {
+      alert("Tu navegador no soporta lectura en voz alta.");
+      return;
+    }
+    if (speakingRef.current) {
+      window.speechSynthesis.cancel();
+      speakingRef.current = false;
+      setSpeaking(false);
+    } else {
+      speakingRef.current = true;
+      setSpeaking(true);
+      speak(currentText.current);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="reader" onClick={(e) => e.stopPropagation()}>
+        <div className="reader-bar">
+          <strong>{item.title}</strong>
+          <div className="reader-actions">
+            <button onClick={() => renditionRef.current?.prev()}>?</button>
+            <button onClick={() => renditionRef.current?.next()}>?</button>
+            <button onClick={toggleSpeak}>{speaking ? "? Parar" : "?? Escuchar"}</button>
+            <button onClick={onClose}>?</button>
+          </div>
+        </div>
+        <div className="reader-view" ref={viewRef} />
+      </div>
+    </div>
+  );
+}
+
+function Lists() {
+  const [lists, setLists] = useState([]);
+  const [library, setLibrary] = useState([]);
+  const [name, setName] = useState("");
+  const [desc, setDesc] = useState("");
+  const [pick, setPick] = useState({});
+
+  const load = () => {
+    api("/lists").then(setLists).catch(() => setLists([]));
+    api("/library").then(setLibrary).catch(() => setLibrary([]));
+  };
+  useEffect(load, []);
+
+  const create = async () => {
+    if (!name.trim()) return;
+    await api("/lists", { method: "POST", body: JSON.stringify({ name, description: desc }) });
+    setName("");
+    setDesc("");
+    load();
+  };
+  const del = async (id) => {
+    await api(`/lists/${id}`, { method: "DELETE" });
+    load();
+  };
+  const addBook = async (list, item) => {
+    const items = [...(list.items || []), { jobId: item.jobId, note: "" }];
+    await api(`/lists/${list.id}`, { method: "PUT", body: JSON.stringify({ items }) });
+    load();
+  };
+  const removeBook = async (list, idx) => {
+    const items = list.items.filter((_, i) => i !== idx);
+    await api(`/lists/${list.id}`, { method: "PUT", body: JSON.stringify({ items }) });
+    load();
+  };
+  const setNote = async (list, idx, val) => {
+    const items = list.items.map((it, i) => (i === idx ? { ...it, note: val } : it));
+    await api(`/lists/${list.id}`, { method: "PUT", body: JSON.stringify({ items }) });
+    load();
+  };
+
+  const titleOf = (jobId) => library.find((b) => b.jobId === jobId)?.title || jobId;
+  const available = library.filter((b) => !(pick._list && lists.find((l) => l.id === pick._list)?.items || []).some((it) => it.jobId === b.jobId));
+
+  return (
+    <div className="card">
+      <h2>Listas de lectura</h2>
+      <div className="row">
+        <input className="text" placeholder="Nombre de la lista" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="text" placeholder="Descripcion (opcional)" value={desc} onChange={(e) => setDesc(e.target.value)} />
+        <button className="primary" onClick={create}>
+          Crear
+        </button>
+      </div>
+      {lists.length === 0 && <p className="muted">Aun no hay listas.</p>}
+      {lists.map((l) => (
+        <div key={l.id} className="list-card">
+          <div className="list-head">
+            <div>
+              <strong>{l.name}</strong>
+              {l.description && <span className="muted"> · {l.description}</span>}
+            </div>
+            <button className="danger" onClick={() => del(l.id)}>
+              Borrar
+            </button>
+          </div>
+          <ul className="list-items">
+            {(l.items || []).map((it, idx) => (
+              <li key={idx}>
+                <div>
+                  <strong>{titleOf(it.jobId)}</strong>
+                  <input
+                    className="text note"
+                    placeholder="Nota (opcional)"
+                    value={it.note || ""}
+                    onChange={(e) => setNote(l, idx, e.target.value)}
+                  />
+                </div>
+                <button className="danger" onClick={() => removeBook(l, idx)}>
+                  Quitar
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="row">
+            <select
+              className="text"
+              value={pick[l.id] || ""}
+              onChange={(e) => setPick({ ...pick, [l.id]: e.target.value })}
+            >
+              <option value="">Anade un libro de la biblioteca…</option>
+              {available.map((b) => (
+                <option key={b.jobId} value={b.jobId}>
+                  {b.title}
+                </option>
+              ))}
+            </select>
+            <button
+              className="primary"
+              onClick={() => {
+                const item = library.find((b) => b.jobId === pick[l.id]);
+                if (item) addBook(l, item);
+              }}
+            >
+              Anadir
+            </button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

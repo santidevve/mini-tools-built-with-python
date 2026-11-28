@@ -1,14 +1,17 @@
 import express from "express";
 import { createServer } from "node:http";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { Manager } from "./pipeline.js";
+import { groupByWork } from "./work.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, "..");
 const GUI_DIST = path.resolve(ROOT, "..", "gui", "dist");
 const SHOTS_DIR = path.resolve(ROOT, "screenshots");
+const DL_DIR = path.resolve(ROOT, "downloads");
 const PORT = Number(process.env.CRAWLER_PORT || 4310);
 
 const app = express();
@@ -96,6 +99,44 @@ app.delete("/sources/:id", (req, res) => {
 
 app.get("/settings", (_req, res) => res.json(manager.store.getSettings()));
 app.put("/settings", (req, res) => res.json(manager.updateSettings(req.body || {})));
+
+app.get("/library", (req, res) => {
+  const lib = manager.store.getLibrary();
+  if (req.query.group === "1") return res.json(groupByWork(lib));
+  res.json(lib);
+});
+app.get("/library/:jobId/file", (req, res) => {
+  const job = manager.store.getJob(req.params.jobId);
+  const file = job?.file_path ? path.resolve(job.file_path) : null;
+  if (!file || !file.startsWith(DL_DIR) || !existsSync(file)) {
+    return res.status(404).json({ error: "File not found." });
+  }
+  res.sendFile(file);
+});
+app.get("/library/:jobId/cover", (req, res) => {
+  const cover = path.join(SHOTS_DIR, req.params.jobId, "detail.png");
+  if (!existsSync(cover)) return res.status(404).end();
+  res.sendFile(cover);
+});
+
+app.get("/lists", (_req, res) => res.json(manager.store.getLists()));
+app.post("/lists", (req, res) => {
+  const { name, description, items } = req.body || {};
+  if (!name || !String(name).trim()) {
+    return res.status(400).json({ error: "A list name is required." });
+  }
+  res.status(201).json(manager.store.addList({ name, description, items }));
+});
+app.put("/lists/:id", (req, res) => {
+  const list = manager.store.updateList(req.params.id, req.body || {});
+  if (!list) return res.status(404).json({ error: "List not found." });
+  res.json(list);
+});
+app.delete("/lists/:id", (req, res) => {
+  const removed = manager.store.removeList(req.params.id);
+  if (!removed) return res.status(404).json({ error: "List not found." });
+  res.status(204).end();
+});
 
 app.use("/covers", express.static(SHOTS_DIR));
 app.use(express.static(GUI_DIST));

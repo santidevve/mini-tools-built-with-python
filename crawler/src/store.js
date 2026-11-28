@@ -13,7 +13,12 @@ const DEFAULT_SOURCES = [
 ];
 
 function blank() {
-  return { jobs: [], sources: DEFAULT_SOURCES, settings: { model: "llama-3.3-70b-versatile", headless: true, maxParallel: 2, idleTimeout: 60000 } };
+  return {
+    jobs: [],
+    sources: DEFAULT_SOURCES,
+    lists: [],
+    settings: { model: "llama-3.3-70b-versatile", headless: true, maxParallel: 2, idleTimeout: 60000 },
+  };
 }
 
 function load() {
@@ -33,6 +38,7 @@ function save(state) {
 export class Store {
   constructor() {
     this.state = load();
+    this.state.lists = Array.isArray(this.state.lists) ? this.state.lists : [];
     this.backfillSourceIds();
   }
 
@@ -90,6 +96,60 @@ export class Store {
 
   getJob(id) {
     return this.state.jobs.find((j) => j.id === id);
+  }
+
+  getLibrary() {
+    return this.state.jobs
+      .filter((j) => j.status === "done")
+      .map((j) => {
+        const b = j.book || {};
+        return {
+          jobId: j.id,
+          title: b.title || j.query_raw,
+          author: b.author || null,
+          year: b.year ?? null,
+          language: b.language || null,
+          format: b.format || null,
+          license: b.license || null,
+          source: b.source || null,
+          cover: j.cover || null,
+          file_path: j.file_path,
+          bytes: j.bytes || 0,
+          created_at: j.created_at,
+        };
+      });
+  }
+
+  getLists() {
+    return this.state.lists;
+  }
+
+  addList(list) {
+    const item = {
+      id: list.id || `list-${Date.now()}`,
+      name: list.name,
+      description: list.description || "",
+      items: Array.isArray(list.items) ? list.items : [],
+      created_at: new Date().toISOString(),
+    };
+    this.state.lists.push(item);
+    this.persist();
+    return item;
+  }
+
+  updateList(id, patch) {
+    const list = this.state.lists.find((l) => l.id === id);
+    if (!list) return null;
+    Object.assign(list, patch);
+    this.persist();
+    return list;
+  }
+
+  removeList(id) {
+    const before = this.state.lists.length;
+    this.state.lists = this.state.lists.filter((l) => l.id !== id);
+    this.persist();
+    return this.state.lists.length < before;
   }
 
   addJob(job) {

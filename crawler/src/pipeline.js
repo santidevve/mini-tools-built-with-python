@@ -7,6 +7,7 @@ import { fetchBooks, captureCover, isUrlAllowed } from "./playwright-crawler.js"
 import { scrapeMovies, resolveDownloadUrl, isMediaUrl } from "./scraper.js";
 import { resolve as resolveSource, detect as detectSource } from "./sources/index.js";
 import { downloadBook } from "./downloader.js";
+import { workKey } from "./work.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR = path.resolve(here, "..", "downloads");
@@ -198,6 +199,7 @@ export class Manager {
         reasons: m.reasons,
         source: m.source,
         url: m.url || null,
+        work_key: workKey(m),
       }));
     this.store.addEvent(job.id, "observation", { candidates: job.candidates.length });
     this.touch(job);
@@ -271,6 +273,16 @@ export class Manager {
     }
 
     const started = Date.now();
+    job.book = {
+      id: dlBook.id,
+      title: dlBook.title,
+      author: dlBook.author || null,
+      year: dlBook.year ?? null,
+      language: dlBook.language || null,
+      format: dlBook.format || null,
+      license: dlBook.license || null,
+      source: dlBook.source || null,
+    };
     const file = await downloadBook(null, null, base, dlBook, OUT_DIR, this.store.getSettings().idleTimeout || 60000, signal, (loaded, total) => {
       const pct = total ? clamp(Math.floor((loaded / total) * 100), 0, 100) : 0;
       const secs = Math.max(0.001, (Date.now() - started) / 1000);
