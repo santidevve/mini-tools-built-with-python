@@ -101,18 +101,20 @@ app.get("/settings", (_req, res) => res.json(manager.store.getSettings()));
 app.put("/settings", (req, res) => res.json(manager.updateSettings(req.body || {})));
 
 app.get("/library", (req, res) => {
-  const lib = manager.store.getLibrary();
+  const lib = manager.store.getLibrary().filter((b) => b.file_path && existsSync(b.file_path));
   if (req.query.group === "1") return res.json(groupByWork(lib));
   res.json(lib);
 });
-app.get("/library/:jobId/file", (req, res) => {
+const sendLibraryFile = (req, res) => {
   const job = manager.store.getJob(req.params.jobId);
   const file = job?.file_path ? path.resolve(job.file_path) : null;
   if (!file || !file.startsWith(DL_DIR) || !existsSync(file)) {
     return res.status(404).json({ error: "File not found." });
   }
   res.sendFile(file);
-});
+};
+app.get("/library/:jobId/file", sendLibraryFile);
+app.get("/library/:jobId/file.epub", sendLibraryFile);
 app.get("/library/:jobId/cover", (req, res) => {
   const cover = path.join(SHOTS_DIR, req.params.jobId, "detail.png");
   if (!existsSync(cover)) return res.status(404).end();

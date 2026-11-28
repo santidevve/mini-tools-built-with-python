@@ -484,6 +484,7 @@ function Reader({ item, onClose }) {
   const currentText = useRef("");
   const speakingRef = useRef(false);
   const [speaking, setSpeaking] = useState(false);
+  const [error, setError] = useState("");
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
 
   const speak = (text) => {
@@ -497,17 +498,22 @@ function Reader({ item, onClose }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const ePub = (await import("epubjs")).default;
-      if (cancelled || !viewRef.current) return;
-      const book = ePub(`/library/${item.jobId}/file`);
-      const rendition = book.renderTo(viewRef.current, { width: "100%", height: "100%", spread: "none" });
-      renditionRef.current = rendition;
-      rendition.on("rendered", (section) => {
-        const t = typeof section.text === "function" ? section.text() : section.text;
-        currentText.current = t || "";
-        if (speakingRef.current) speak(currentText.current);
-      });
-      await rendition.display();
+      try {
+        const mod = await import("epubjs");
+        const ePub = mod.default?.default || mod.default;
+        if (cancelled || !viewRef.current) return;
+        const book = ePub(`/library/${item.jobId}/file.epub`);
+        const rendition = book.renderTo(viewRef.current, { width: "100%", height: "100%", spread: "none" });
+        renditionRef.current = rendition;
+        rendition.on("rendered", (section) => {
+          const t = typeof section.text === "function" ? section.text() : section.text;
+          currentText.current = t || "";
+          if (speakingRef.current) speak(currentText.current);
+        });
+        await rendition.display();
+      } catch (e) {
+        if (!cancelled) setError(String(e?.message || e));
+      }
     })();
     return () => {
       cancelled = true;
@@ -544,6 +550,11 @@ function Reader({ item, onClose }) {
           </div>
         </div>
         <div className="reader-view" ref={viewRef} />
+        {error && (
+          <div className="reader-error">
+            No se pudo abrir el libro ({error}). Asegurate de que sea un EPUB.
+          </div>
+        )}
       </div>
     </div>
   );
