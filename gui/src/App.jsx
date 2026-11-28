@@ -151,13 +151,13 @@ export default function App() {
           )}
         </div>
         <nav className="tabs">
-          {[
-            ["books", "Libros"],
-            ["library", "Biblioteca"],
-            ["lists", "Listas"],
-            ["history", "Historial"],
-            ["sources", "Fuentes"],
-            ["settings", "Ajustes"],
+{[
+            ["books", "📚 Libros"],
+            ["library", "🗂️ Biblioteca"],
+            ["lists", "📝 Listas"],
+            ["history", "🕘 Historial"],
+            ["sources", "🌐 Fuentes"],
+            ["settings", "⚙️ Ajustes"],
           ].map(([id, label]) => (
             <button key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>
               {label}
@@ -179,11 +179,23 @@ export default function App() {
                   onKeyDown={(e) => e.key === "Enter" && submit()}
                 />
                 <button className="mic" onClick={startVoice} title="Dictar por voz">
-                  {listening ? "🔴" : "🎙︝"}
+                  {listening ? "🔴" : "🎙️"}
                 </button>
-                <button className="primary" onClick={submit}>
+<button className="primary" onClick={submit}>
                   Buscar y descargar
                 </button>
+              </div>
+              <div className="filters">
+                {[
+                  ["📅 Año", "2020"],
+                  ["🌐 Español", "en español"],
+                  ["📄 EPUB", "epub"],
+                  ["🔓 Dominio público", "dominio público"],
+                ].map(([label, token]) => (
+                  <span key={label} className="chip" onClick={() => setQuery((q) => (q ? q + " " : "") + token)}>
+                    {label}
+                  </span>
+                ))}
               </div>
             </div>
 
@@ -228,7 +240,7 @@ export default function App() {
           </section>
 
           <section id="detail-panel" className="col">
-            {activeJob ? <Detail job={activeJob} onChoose={(cid) => choose(activeJob.id, cid)} /> : <div className="card muted">Selecciona un trabajo para ver el detalle.</div>}
+            {activeJob ? <Detail job={activeJob} onChoose={(cid) => choose(activeJob.id, cid)} /> : <div className="card empty"><span className="icon">📖</span>Selecciona un trabajo para ver el detalle.</div>}
           </section>
         </main>
       )}
@@ -286,22 +298,22 @@ function Detail({ job, onChoose }) {
 
       {job.status === "needs_input" && job.candidates.length > 0 && (
         <div className="candidates">
-          <h3>�Cu�l es la correcta?</h3>
+          <h3>¿Cuál es la correcta?</h3>
           {groups.map((list, gi) => {
             const best = list[0];
             return (
               <div key={gi} className="cand">
                 <div>
                   <strong>{best.title}</strong> {best.year ? `(${best.year})` : ""}{" "}
-                  {best.author ? `� ${best.author}` : ""}
+                  {best.author ? `· ${best.author}` : ""}
                 </div>
                 <div className="muted">
-                  {[best.language, best.format, best.license].filter(Boolean).join(" � ")}
-                  {list.length > 1 ? ` � ${list.length} ediciones` : ""}
+                  {[best.language, best.format, best.license].filter(Boolean).join(" · ")}
+                  {list.length > 1 ? ` · ${list.length} ediciones` : ""}
                 </div>
                 {list.map((c) => (
                   <button key={c.id} className="primary" onClick={() => onChoose(c.id)}>
-                    Elegir {c.format || c.source || c.id} � score {c.score}
+                    Elegir {c.format || c.source || c.id} · score {c.score}
                   </button>
                 ))}
               </div>
@@ -449,7 +461,7 @@ function Library({ onRead }) {
     api("/library?group=1").then(setGroups).catch(() => setGroups([]));
   }, []);
   if (!groups.length) {
-    return <div className="card muted">Tu biblioteca esta vacia. Descarga un libro desde la pestana Libros.</div>;
+    return <div className="card empty"><span className="icon">📚</span>Tu biblioteca esta vacia. Descarga un libro desde la pestana Libros.</div>;
   }
   return (
     <div className="card">
@@ -460,12 +472,12 @@ function Library({ onRead }) {
             {g.best.cover ? (
               <img src={g.best.cover} alt="" className="book-cover" />
             ) : (
-              <div className="book-cover placeholder">??</div>
+              <div className="book-cover placeholder">📖</div>
             )}
             <div className="book-info">
               <strong>{g.title}</strong>
               {g.author && <span className="muted">{g.author}</span>}
-              <span className="muted">{[g.best.format, g.best.language].filter(Boolean).join(" � ")}</span>
+              <span className="muted">{[g.best.format, g.best.language].filter(Boolean).join(" · ")}</span>
               {g.editions.length > 1 && <span className="badge">{g.editions.length} ediciones</span>}
               <button className="primary" onClick={() => onRead(g.best)}>
                 Leer
@@ -481,18 +493,28 @@ function Library({ onRead }) {
 function Reader({ item, onClose }) {
   const viewRef = useRef(null);
   const renditionRef = useRef(null);
-  const currentText = useRef("");
+const currentText = useRef("");
   const speakingRef = useRef(false);
+  const utteranceRef = useRef(null);
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState("");
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
 
-  const speak = (text) => {
+const speak = (text) => {
     if (!supported || !text) return;
+    const synth = window.speechSynthesis;
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = item.language === "es" ? "es-ES" : "en-US";
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(u);
+    const lang = item.language === "es" ? "es-ES" : "en-US";
+    u.lang = lang;
+    u.rate = 1;
+    const voices = synth.getVoices();
+    const match =
+      voices.find((v) => v.lang === lang) ||
+      voices.find((v) => (v.lang || "").toLowerCase().startsWith(lang.slice(0, 2).toLowerCase()));
+    if (match) u.voice = match;
+    utteranceRef.current = u;
+    synth.cancel();
+    synth.speak(u);
   };
 
   useEffect(() => {
@@ -506,8 +528,21 @@ function Reader({ item, onClose }) {
         const rendition = book.renderTo(viewRef.current, { width: "100%", height: "100%", spread: "none" });
         renditionRef.current = rendition;
         rendition.on("rendered", (section) => {
-          const t = typeof section.text === "function" ? section.text() : section.text;
-          currentText.current = t || "";
+          let t = "";
+          try {
+            t = section?.document?.body?.textContent || "";
+          } catch {
+            t = "";
+          }
+          if (!t && typeof section?.text === "function") {
+            try {
+              const maybe = section.text();
+              t = typeof maybe === "string" ? maybe : "";
+            } catch {
+              t = "";
+            }
+          }
+          currentText.current = (t || "").replace(/\s+/g, " ").trim();
           if (speakingRef.current) speak(currentText.current);
         });
         await rendition.display();
@@ -517,6 +552,7 @@ function Reader({ item, onClose }) {
     })();
     return () => {
       cancelled = true;
+      utteranceRef.current = null;
       if (supported) window.speechSynthesis.cancel();
     };
   }, [item.jobId]);
@@ -542,11 +578,11 @@ function Reader({ item, onClose }) {
       <div className="reader" onClick={(e) => e.stopPropagation()}>
         <div className="reader-bar">
           <strong>{item.title}</strong>
-          <div className="reader-actions">
-            <button onClick={() => renditionRef.current?.prev()}>?</button>
-            <button onClick={() => renditionRef.current?.next()}>?</button>
-            <button onClick={toggleSpeak}>{speaking ? "? Parar" : "?? Escuchar"}</button>
-            <button onClick={onClose}>?</button>
+<div className="reader-actions">
+            <button onClick={() => renditionRef.current?.prev()} title="Anterior">‹</button>
+            <button onClick={() => renditionRef.current?.next()} title="Siguiente">›</button>
+            <button onClick={toggleSpeak}>{speaking ? "⏹ Parar" : "🔊 Escuchar"}</button>
+            <button onClick={onClose} title="Cerrar">?</button>
           </div>
         </div>
         <div className="reader-view" ref={viewRef} />
@@ -619,7 +655,7 @@ function Lists() {
           <div className="list-head">
             <div>
               <strong>{l.name}</strong>
-              {l.description && <span className="muted"> � {l.description}</span>}
+              {l.description && <span className="muted"> · {l.description}</span>}
             </div>
             <button className="danger" onClick={() => del(l.id)}>
               Borrar
@@ -649,7 +685,7 @@ function Lists() {
               value={pick[l.id] || ""}
               onChange={(e) => setPick({ ...pick, [l.id]: e.target.value })}
             >
-              <option value="">Anade un libro de la biblioteca�</option>
+              <option value="">Anade un libro de la biblioteca…</option>
               {available.map((b) => (
                 <option key={b.jobId} value={b.jobId}>
                   {b.title}
