@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import Icon from "./icons";
 
 const OPEN_KEY = "voice-assistant-open";
 
@@ -131,21 +132,22 @@ export default function VoiceAssistant({ ws, settings }) {
       <button
         className="fab"
         title="Asistente de voz"
+        aria-label="Asistente de voz"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        🎙️
+        <Icon name="mic" size={22} />
       </button>
       {open && (
         <div className="voice-panel">
           <div className="voice-head">
             <strong>Asistente</strong>
             <span className={"dot " + (thinking ? "busy" : listening ? "live" : "")} />
-            <button className="icon" onClick={() => setAutoSpeak((v) => !v)} title="Leer respuestas">
-              {autoSpeak ? "🔊" : "🔇"}
+            <button className="icon" onClick={() => setAutoSpeak((v) => !v)} title="Leer respuestas" aria-label="Leer respuestas">
+              <Icon name={autoSpeak ? "play" : "stop"} size={16} />
             </button>
-            <button className="icon" onClick={() => setOpen(false)} title="Cerrar">
-              ✕
+            <button className="icon" onClick={() => setOpen(false)} title="Cerrar" aria-label="Cerrar">
+              <Icon name="close" size={16} />
             </button>
           </div>
           <div className="voice-log">
@@ -176,8 +178,9 @@ export default function VoiceAssistant({ ws, settings }) {
               onPointerUp={stopRecognition}
               onPointerLeave={stopRecognition}
               title="Pulsa para hablar"
+              aria-label="Pulsa para hablar"
             >
-              🎙️
+              <Icon name="mic" size={18} />
             </button>
             <button className="primary" onClick={() => send(draft)}>
               Enviar

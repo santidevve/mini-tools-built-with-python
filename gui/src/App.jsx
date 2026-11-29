@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { driver } from "driver.js";
 import "driver.js/dist/driver.css";
 import VoiceAssistant from "./VoiceAssistant";
+import Icon from "./icons";
 
 const STATUS_LABEL = {
   queued: "En cola",
@@ -143,7 +144,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <h1>📚 OpenBooks</h1>
+<h1>OpenBooks</h1>
         <div className="health">
           {health ? (
             <span className={health.ai ? "pill ok" : "pill warn"}>
@@ -154,15 +155,16 @@ export default function App() {
           )}
         </div>
         <nav className="tabs">
-{[
-            ["books", "📚 Libros"],
-            ["library", "🗂️ Biblioteca"],
-            ["lists", "📝 Listas"],
-            ["history", "🕘 Historial"],
-            ["sources", "🌐 Fuentes"],
-            ["settings", "⚙️ Ajustes"],
-          ].map(([id, label]) => (
+          {[
+            ["books", "Libros", "book"],
+            ["library", "Biblioteca", "library"],
+            ["lists", "Listas", "list"],
+            ["history", "Historial", "history"],
+            ["sources", "Fuentes", "globe"],
+            ["settings", "Ajustes", "settings"],
+          ].map(([id, label, icon]) => (
             <button key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>
+              <Icon name={icon} size={16} />
               {label}
             </button>
           ))}
@@ -181,8 +183,8 @@ export default function App() {
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && submit()}
                 />
-                <button className="mic" onClick={startVoice} title="Dictar por voz">
-                  {listening ? "🔴" : "🎙️"}
+<button className="mic" onClick={startVoice} title="Dictar por voz">
+                  <Icon name={listening ? "stop" : "mic"} size={18} />
                 </button>
 <button className="primary" onClick={submit}>
                   Buscar y descargar
@@ -190,10 +192,10 @@ export default function App() {
               </div>
               <div className="filters">
                 {[
-                  ["📅 Año", "2020"],
-                  ["🌐 Español", "en español"],
-                  ["📄 EPUB", "epub"],
-                  ["🔓 Dominio público", "dominio público"],
+                  ["Año", "2020"],
+                  ["Español", "en español"],
+                  ["EPUB", "epub"],
+                  ["Dominio público", "dominio público"],
                 ].map(([label, token]) => (
                   <span key={label} className="chip" onClick={() => setQuery((q) => (q ? q + " " : "") + token)}>
                     {label}
@@ -243,7 +245,7 @@ export default function App() {
           </section>
 
           <section id="detail-panel" className="col">
-            {activeJob ? <Detail job={activeJob} onChoose={(cid) => choose(activeJob.id, cid)} /> : <div className="card empty"><span className="icon">📖</span>Selecciona un trabajo para ver el detalle.</div>}
+            {activeJob ? <Detail job={activeJob} onChoose={(cid) => choose(activeJob.id, cid)} /> : <div className="card empty"><span className="icon"><Icon name="book" size={28} /></span>Selecciona un trabajo para ver el detalle.</div>}
           </section>
         </main>
       )}
@@ -326,7 +328,11 @@ function Detail({ job, onChoose }) {
         </div>
       )}
 
-      {job.status === "done" && job.file_path && <p className="ok-text">✅ Descargado: {job.file_path}</p>}
+      {job.status === "done" && job.file_path && (
+        <p className="ok-text">
+          <Icon name="check" size={16} /> Descargado: {job.file_path}
+        </p>
+      )}
 
       <h3>Trace del agente</h3>
       <ul className="trace">
@@ -482,7 +488,14 @@ function Library({ onRead }) {
     api("/library?group=1").then(setGroups).catch(() => setGroups([]));
   }, []);
   if (!groups.length) {
-    return <div className="card empty"><span className="icon">📚</span>Tu biblioteca esta vacia. Descarga un libro desde la pestana Libros.</div>;
+    return (
+      <div className="card empty">
+        <span className="icon">
+          <Icon name="library" size={28} />
+        </span>
+        Tu biblioteca esta vacia. Descarga un libro desde la pestana Libros.
+      </div>
+    );
   }
   return (
     <div className="card">
@@ -493,7 +506,9 @@ function Library({ onRead }) {
             {g.best.cover ? (
               <img src={g.best.cover} alt="" className="book-cover" />
             ) : (
-              <div className="book-cover placeholder">📖</div>
+              <div className="book-cover placeholder">
+                <Icon name="book" size={32} />
+              </div>
             )}
             <div className="book-info">
               <strong>{g.title}</strong>
@@ -600,10 +615,19 @@ const speak = (text) => {
         <div className="reader-bar">
           <strong>{item.title}</strong>
 <div className="reader-actions">
-            <button onClick={() => renditionRef.current?.prev()} title="Anterior">‹</button>
-            <button onClick={() => renditionRef.current?.next()} title="Siguiente">›</button>
-            <button onClick={toggleSpeak}>{speaking ? "⏹ Parar" : "🔊 Escuchar"}</button>
-            <button onClick={onClose} title="Cerrar">?</button>
+            <button onClick={() => renditionRef.current?.prev()} title="Anterior" aria-label="Anterior">
+              <Icon name="left" size={18} />
+            </button>
+            <button onClick={() => renditionRef.current?.next()} title="Siguiente" aria-label="Siguiente">
+              <Icon name="right" size={18} />
+            </button>
+            <button onClick={toggleSpeak}>
+              <Icon name={speaking ? "stop" : "play"} size={16} />
+              {speaking ? "Parar" : "Escuchar"}
+            </button>
+            <button onClick={onClose} title="Cerrar" aria-label="Cerrar">
+              <Icon name="close" size={18} />
+            </button>
           </div>
         </div>
         <div className="reader-view" ref={viewRef} />
