@@ -74,6 +74,28 @@ python app.py            # http://127.0.0.1:5000
 
 See [`webhook-lab/README.md`](./webhook-lab/README.md) for the API endpoint table.
 
+## OpenBooks (crawler + gui)
+
+Local web app (Express + Playwright backend, React/Vite frontend) that searches and
+downloads open/public-domain books, with a voice assistant and per-user subscriptions.
+
+```bash
+cd crawler
+npm install
+copy .env.example .env      # rellenar Firebase, Binance Pay y OWNER_EMAIL
+npm run app                 # http://127.0.0.1:4310
+```
+
+- **Auth**: the server verifies Firebase ID tokens with a service account at
+  `crawler/secrets/service-account.json` (`FIREBASE_SERVICE_ACCOUNT_PATH`). Without it
+  the API answers `503 auth_not_configured` and `/api/health` reports `auth: false`.
+- **Billing**: Binance Pay orders are created server-side and confirmed by polling
+  (`POST /billing/orders` → `GET /billing/orders/:id` every 5 s). There is no webhook,
+  so the tab must stay open; `POST /billing/reconcile` retries pending payments on load.
+- **Plans**: free = 3 lists and no AI assistant; Premium (30 days) unlocks both.
+- **Migration**: the first run archives any previous local data to
+  `crawler/data/state.legacy.json` and starts with an empty per-user store.
+
 ## Testing
 
 Each app ships its own test suite and configuration:

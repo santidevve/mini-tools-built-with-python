@@ -67,11 +67,12 @@ const SYSTEM_PROMPT = [
 ].join(" ");
 
 export class ChatSession {
-  constructor({ manager, send, model, apiKey } = {}) {
+  constructor({ manager, send, model, apiKey, userId } = {}) {
     this.manager = manager;
     this.send = send || (() => {});
     this.model = model || process.env.GROQ_MODEL || "llama-3.3-70b-versatile";
     this.apiKey = apiKey || process.env.GROQ_API_KEY;
+    this.userId = userId || null;
     this.endpoint = "https://api.groq.com/openai/v1/chat/completions";
     this.turns = [];
     this.busy = false;
@@ -160,7 +161,7 @@ export class ChatSession {
     const last = this.turns.filter((t) => t.role === "user").slice(-1)[0];
     const query = last?.content || "";
     const criteria = await this.manager.agent.extract(query);
-    const job = this.manager.createJob({ query, voice: true });
+    const job = this.manager.createJob({ query, voice: true, userId: this.userId });
     this.lastJobId = job.id;
     const bits = [criteria.title, criteria.author, criteria.year].filter(Boolean).join(", ");
     return {
@@ -177,21 +178,21 @@ export class ChatSession {
       case "search_books": {
         const query = String(args?.query || "").trim();
         if (!query) return { ok: false, error: "Falta la peticion de busqueda." };
-        const job = this.manager.createJob({ query, voice: true });
+        const job = this.manager.createJob({ query, voice: true, userId: this.userId });
         this.lastJobId = job.id;
         return { ok: true, jobId: job.id, status: job.status };
       }
       case "get_status": {
         const id = args?.jobId || this.lastJobId;
-        const job = id ? this.manager.getJob(id) : null;
+        const job = id ? this.manager.getJob(id, this.userId) : null;
         if (job) return { ok: true, job: summarize(job) };
         if (args?.jobId) return { ok: false, error: "No existe ese trabajo." };
-        const jobs = this.manager.getJobs().slice(0, 5).map(summarize);
+        const jobs = this.manager.getJobs(this.userId).slice(0, 5).map(summarize);
         return { ok: true, jobs };
       }
       case "choose_candidate": {
         const id = args?.jobId || this.lastJobId;
-        const job = this.manager.getJob(id);
+        const job = this.manager.getJob(id, this.userId);
         if (!job) return { ok: false, error: "No hay un trabajo que elegir." };
         const list = job.candidates || [];
         const index = Number.isInteger(args?.index) ? args.index : null;
@@ -204,13 +205,13 @@ export class ChatSession {
             candidates: list.map((c, i) => ({ index: i + 1, id: c.id, title: c.title })),
           };
         }
-        this.manager.chooseCandidate(job.id, candidate.id);
+        this.manager.chooseCandidate(job.id, candidate.id, this.userId);
         this.lastJobId = job.id;
         return { ok: true, jobId: job.id, chosen: candidate.id, title: candidate.title };
       }
       case "cancel_job": {
         const id = args?.jobId || this.lastJobId;
-        const job = this.manager.cancelJob(id);
+        const job = this.manager.cancelJob(id, this.userId);
         if (!job) return { ok: false, error: "No existe ese trabajo." };
         return { ok: true, jobId: job.id, status: job.status };
       }

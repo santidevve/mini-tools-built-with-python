@@ -57,9 +57,10 @@ export class Manager {
     return local || bases[0];
   }
 
-  createJob({ query, voice } = {}) {
+  createJob({ query, voice, userId } = {}) {
     const job = {
       id: `job-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      user_id: userId || null,
       query_raw: String(query || "").trim(),
       voice: Boolean(voice),
       status: "queued",
@@ -87,6 +88,7 @@ export class Manager {
   publicJob(job) {
     return {
       id: job.id,
+      user_id: job.user_id || null,
       query: job.query_raw,
       voice: job.voice,
       status: job.status,
@@ -283,7 +285,8 @@ export class Manager {
       license: dlBook.license || null,
       source: dlBook.source || null,
     };
-    const file = await downloadBook(null, null, base, dlBook, OUT_DIR, this.store.getSettings().idleTimeout || 60000, signal, (loaded, total) => {
+    const outDir = job.user_id ? path.join(OUT_DIR, job.user_id) : OUT_DIR;
+    const file = await downloadBook(null, null, base, dlBook, outDir, this.store.getSettings().idleTimeout || 60000, signal, (loaded, total) => {
       const pct = total ? clamp(Math.floor((loaded / total) * 100), 0, 100) : 0;
       const secs = Math.max(0.001, (Date.now() - started) / 1000);
       const speed = loaded / secs;
@@ -301,7 +304,7 @@ export class Manager {
     job.bytes = await stat(file).then((s) => s.size).catch(() => 0);
     this.store.addEvent(job.id, "decision", { file, done: true });
     this.touch(job);
-    this.broadcast("job.done", { id: job.id, file, chosen: job.chosen });
+    this.broadcast("job.done", { id: job.id, user_id: job.user_id || null, file, chosen: job.chosen });
   }
 
   fail(job, err) {
@@ -324,8 +327,8 @@ export class Manager {
     this.broadcast("job.update", this.publicJob(job));
   }
 
-  pauseJob(id) {
-    const job = this.store.getJob(id);
+  pauseJob(id, uid) {
+    const job = this.store.getJob(id, uid);
     if (!job || TERMINAL.has(job.status)) return null;
     if (job.status === "downloading" || job.status === "searching") {
       this.controllers.get(id)?.abort();
@@ -339,8 +342,8 @@ export class Manager {
     return this.publicJob(job);
   }
 
-  resumeJob(id) {
-    const job = this.store.getJob(id);
+  resumeJob(id, uid) {
+    const job = this.store.getJob(id, uid);
     if (!job) return null;
     if (job.status === "paused") {
       job.status = job.candidates.length && !job.chosen ? "needs_input" : "queued";
@@ -352,8 +355,8 @@ export class Manager {
     return this.publicJob(job);
   }
 
-  cancelJob(id) {
-    const job = this.store.getJob(id);
+  cancelJob(id, uid) {
+    const job = this.store.getJob(id, uid);
     if (!job) return null;
     this.controllers.get(id)?.abort();
     if (!TERMINAL.has(job.status)) {
@@ -364,8 +367,8 @@ export class Manager {
     return this.publicJob(job);
   }
 
-  chooseCandidate(id, candidateId) {
-    const job = this.store.getJob(id);
+  chooseCandidate(id, candidateId, uid) {
+    const job = this.store.getJob(id, uid);
     if (!job) return null;
     const candidate = job.candidates.find((c) => c.id === candidateId);
     if (!candidate) return null;
@@ -378,17 +381,17 @@ export class Manager {
     return this.publicJob(job);
   }
 
-  getJobs() {
-    return this.store.getJobs().map((j) => this.publicJob(j));
+  getJobs(uid) {
+    return this.store.getJobs(uid).map((j) => this.publicJob(j));
   }
 
-  getJob(id) {
-    const job = this.store.getJob(id);
+  getJob(id, uid) {
+    const job = this.store.getJob(id, uid);
     return job ? this.publicJob(job) : null;
   }
 
-  getEvents(id) {
-    return this.store.getJob(id)?.events || [];
+  getEvents(id, uid) {
+    return this.store.getJob(id, uid)?.events || [];
   }
 }
 

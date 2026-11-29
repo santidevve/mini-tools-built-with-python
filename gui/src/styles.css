@@ -460,6 +460,15 @@ label.check { flex-direction: row; align-items: center; gap: 8px; }
 }
 .user-chip button { min-height: 32px; padding: 4px 10px; font-size: 12px; }
 
+.banner { display: flex; align-items: center; gap: 8px; padding: 10px 16px; font-size: 13px; border-bottom: 1px solid var(--border); }
+.banner.warn { background: color-mix(in srgb, var(--warning) 14%, transparent); }
+.banner.err { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.banner .link { background: none; border: none; color: inherit; text-decoration: underline; cursor: pointer; padding: 0; min-height: 0; font-size: inherit; }
+.pay { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+.pay .qr { width: 180px; height: 180px; background: #fff; padding: 8px; border-radius: 8px; }
+.table td.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.table td.actions button { padding: 4px 8px; min-height: 30px; font-size: 12px; }
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }

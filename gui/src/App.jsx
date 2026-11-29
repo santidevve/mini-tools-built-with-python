@@ -30,12 +30,45 @@ function fmtEta(s) {
   return `${m}m ${s % 60}s`;
 }
 
-async function api(path, opts) {
-  const res = await fetch(path, {
-    headers: { "Content-Type": "application/json" },
+let tokenCache = { token: null, exp: 0 };
+
+async function idToken(force = false) {
+  const current = auth.currentUser;
+  if (!current) throw new Error("auth_required");
+  if (!force && tokenCache.token && tokenCache.exp > Date.now() + 60000) return tokenCache.token;
+  const token = await current.getIdToken(force);
+  tokenCache = { token, exp: Date.now() + 50 * 60 * 1000 };
+  return token;
+}
+
+async function request(path, opts, token) {
+  return fetch(path, {
     ...opts,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(opts?.headers || {}),
+    },
   });
-  if (!res.ok) throw new Error(`${res.status}`);
+}
+
+async function api(path, opts) {
+  const token = await idToken();
+  let res = await request(path, opts, token);
+  if (res.status === 401) {
+    const retryToken = await idToken(true);
+    res = await request(path, opts, retryToken);
+  }
+  if (!res.ok) {
+    let detail = "";
+    try {
+      const body = await res.json();
+      detail = body?.detail || body?.error || "";
+    } catch {
+      /* ignore */
+    }
+    throw new Error(`${res.status}${detail ? ` ${detail}` : ""}`);
+  }
   if (res.status === 204) return null;
   return res.json();
 }
@@ -54,6 +87,9 @@ export default function App() {
   const [ws, setWs] = useState(null);
   const [user, setUser] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+  const [sub, setSub] = useState(null);
+  const [me, setMe] = useState(null);
+  const [wsError, setWsError] = useState("");
 
   useEffect(() => {
     return onAuthStateChanged(auth, (u) => {
@@ -64,16 +100,21 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [j, s, src, h] = await Promise.all([
+      const [j, s, src, h, meData] = await Promise.all([
         api("/jobs"),
         api("/settings"),
         api("/sources"),
         api("/api/health").catch(() => null),
+        api("/me").catch(() => null),
       ]);
       setJobs(j || []);
       setSettings(s || {});
       setSources(src || []);
       setHealth(h);
+      if (meData) {
+        setMe(meData.user || null);
+        setSub(meData.subscription || null);
+      }
     } catch {
       /* backend not ready */
     }
@@ -84,6 +125,14 @@ export default function App() {
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
     wsRef.current = ws;
     setWs(ws);
+    ws.onopen = async () => {
+      try {
+        const token = await idToken();
+        ws.send(JSON.stringify({ type: "auth", payload: { token } }));
+      } catch {
+        setWsError("No se pudo autenticar el canal en vivo.");
+      }
+    };
     ws.onmessage = (ev) => {
       let msg;
       try {
@@ -105,6 +154,10 @@ export default function App() {
         });
       } else if (msg.type === "settings.update") {
         setSettings(msg.payload);
+      } else if (msg.type === "auth.error") {
+        setWsError(msg.payload?.message || "Autenticacion fallida.");
+      } else if (msg.type === "chat.session" && msg.payload?.user) {
+        setMe(msg.payload.user);
       }
     };
     return () => ws.close();
@@ -185,6 +238,8 @@ const activeJob = jobs.find((j) => j.id === selected) || jobs[0] || null;
             ["lists", "Listas", "list"],
             ["history", "Historial", "history"],
             ["sources", "Fuentes", "globe"],
+            ["plan", "Plan", "check"],
+            ...(me?.role === "owner" ? [["customers", "Clientes", "list"]] : []),
             ["settings", "Ajustes", "settings"],
           ].map(([id, label, icon]) => (
             <button key={id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)}>
@@ -194,6 +249,21 @@ const activeJob = jobs.find((j) => j.id === selected) || jobs[0] || null;
           ))}
         </nav>
       </header>
+
+      {sub && sub.status !== "active" && (
+        <div className="banner warn">
+          <Icon name="alert" size={16} />
+          {sub.status === "revoked"
+            ? "Tu acceso Premium fue revocado."
+            : sub.status === "expired" || sub.status === "none"
+              ? "Tu suscripcion no esta activa. Puedes seguir leyendo tu biblioteca."
+              : "Suscripcion inactiva."}{" "}
+          <button className="link" onClick={() => setTab("plan")}>
+            Ver plan
+          </button>
+        </div>
+      )}
+      {wsError && <div className="banner err">{wsError}</div>}
 
       {tab === "books" && (
         <main className="grid">
@@ -276,11 +346,13 @@ const activeJob = jobs.find((j) => j.id === selected) || jobs[0] || null;
 
       {tab === "history" && <History jobs={jobs} />}
       {tab === "library" && <Library onRead={(item) => setReading(item)} />}
-      {tab === "lists" && <Lists />}
+      {tab === "lists" && <Lists premium={sub?.status === "active"} />}
       {tab === "sources" && <Sources sources={sources} onChanged={refresh} />}
       {tab === "settings" && <Settings settings={settings} onSave={async (patch) => { await api("/settings", { method: "PUT", body: JSON.stringify(patch) }); refresh(); }} />}
+      {tab === "plan" && <Plan sub={sub} onChanged={refresh} />}
+      {tab === "customers" && me?.role === "owner" && <Customers />}
       {reading && <Reader item={reading} onClose={() => setReading(null)} />}
-      <VoiceAssistant ws={ws} settings={settings} />
+      <VoiceAssistant ws={ws} settings={settings} premium={sub?.status === "active"} />
     </div>
   );
 
@@ -710,12 +782,194 @@ const speak = (text) => {
   );
 }
 
-function Lists() {
+function Plan({ sub, onChanged }) {
+  const [plan, setPlan] = useState(null);
+  const [order, setOrder] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    api("/billing/plan").then(setPlan).catch(() => setPlan(null));
+    api("/billing/reconcile", { method: "POST" }).then(onChanged).catch(() => {});
+  }, [onChanged]);
+
+  useEffect(() => {
+    if (!order?.payment?.id) return undefined;
+    const id = order.payment.id;
+    const timer = setInterval(async () => {
+      try {
+        const r = await api(`/billing/orders/${id}`);
+        if (r.activated || (r.payment && r.payment.status !== "PENDING")) {
+          setOrder(null);
+          onChanged();
+        }
+      } catch {
+        /* keep polling */
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [order?.payment?.id, onChanged]);
+
+  const buy = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      setOrder(await api("/billing/orders", { method: "POST" }));
+    } catch (e) {
+      setError(String(e?.message || e));
+    }
+    setBusy(false);
+  };
+
+  const active = sub?.status === "active";
+
+  return (
+    <div className="card">
+      <h2>Suscripción</h2>
+      <p className="muted">
+        {active
+          ? `Premium activo · ${sub.days_left} día(s) restantes · vence ${new Date(sub.expires_at).toLocaleDateString()}`
+          : sub?.status === "revoked"
+            ? "Acceso Premium revocado."
+            : "Sin suscripción activa."}
+      </p>
+      {plan && (
+        <p>
+          <strong>{plan.plan.name}</strong> · {plan.plan.amount} {plan.plan.currency} / {plan.plan.days} días
+        </p>
+      )}
+      {!plan?.pay && <p className="err">Pasarela de pago no configurada en el servidor.</p>}
+      {error && <p className="err">{error}</p>}
+      <button className="primary" onClick={buy} disabled={busy || !plan?.pay}>
+        {busy ? "Creando orden…" : active ? "Renovar 30 días" : "Suscribirme"}
+      </button>
+
+      {order?.order?.qrcodeLink && (
+        <div className="pay">
+          <p className="muted">Escanea el QR o abre el enlace y paga {plan?.plan?.amount} {plan?.plan?.currency}.</p>
+          <img src={order.order.qrcodeLink} alt="QR de pago" className="qr" />
+          {order.order.deeplink && (
+            <p>
+              <a href={order.order.deeplink} target="_blank" rel="noreferrer">
+                Abrir Binance Pay
+              </a>
+            </p>
+          )}
+          <p className="muted">Confirmando pago… (la pestaña debe seguir abierta)</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Customers() {
+  const [rows, setRows] = useState([]);
+  const [detail, setDetail] = useState(null);
+  const [error, setError] = useState("");
+
+  const load = () => {
+    api("/admin/customers")
+      .then(setRows)
+      .catch((e) => setError(String(e?.message || e)));
+  };
+  useEffect(load, []);
+
+  const open = async (uid) => {
+    try {
+      setDetail(await api(`/admin/customers/${uid}`));
+    } catch (e) {
+      setError(String(e?.message || e));
+    }
+  };
+
+  const act = async (uid, action) => {
+    await api(`/admin/customers/${uid}/${action}`, {
+      method: "POST",
+      body: JSON.stringify({ days: 30 }),
+    });
+    load();
+    if (detail?.uid === uid) open(uid);
+  };
+
+  return (
+    <div className="card">
+      <h2>Clientes</h2>
+      {error && <p className="err">{error}</p>}
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Email</th>
+            <th>Rol</th>
+            <th>Estado</th>
+            <th>Días</th>
+            <th>Vence</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.uid}>
+              <td>{r.email || "—"}</td>
+              <td>{r.role}</td>
+              <td>{r.status}</td>
+              <td>{r.days_left}</td>
+              <td className="muted">{r.expires_at ? new Date(r.expires_at).toLocaleDateString() : "—"}</td>
+              <td className="actions">
+                <button onClick={() => open(r.uid)}>Ver</button>
+                <button onClick={() => act(r.uid, "extend")}>+30 días</button>
+                <button className="danger" onClick={() => act(r.uid, "revoke")}>
+                  Revocar
+                </button>
+              </td>
+            </tr>
+          ))}
+          {rows.length === 0 && (
+            <tr>
+              <td colSpan="6" className="muted">
+                Sin clientes todavía.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      {detail && (
+        <div className="list-card">
+          <div className="list-head">
+            <strong>{detail.uid}</strong>
+            <button className="danger" onClick={() => setDetail(null)}>
+              Cerrar
+            </button>
+          </div>
+          <p className="muted">
+            Estado: {detail.subscription?.status} · vence{" "}
+            {detail.subscription?.expires_at ? new Date(detail.subscription.expires_at).toLocaleString() : "—"}
+          </p>
+          <ul className="trace">
+            {(detail.payments || []).map((p) => (
+              <li key={p.id}>
+                <span className="ts">{new Date(p.created_at).toLocaleString()}</span>
+                <span className="kind">{p.status}</span>
+                <code>
+                  {p.amount} {p.currency} · {p.order_id}
+                </code>
+              </li>
+            ))}
+            {(detail.payments || []).length === 0 && <li className="muted">Sin pagos.</li>}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Lists({ premium }) {
   const [lists, setLists] = useState([]);
   const [library, setLibrary] = useState([]);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
   const [pick, setPick] = useState({});
+  const [error, setError] = useState("");
 
   const load = () => {
     api("/lists").then(setLists).catch(() => setLists([]));
@@ -725,10 +979,15 @@ function Lists() {
 
   const create = async () => {
     if (!name.trim()) return;
-    await api("/lists", { method: "POST", body: JSON.stringify({ name, description: desc }) });
-    setName("");
-    setDesc("");
-    load();
+    setError("");
+    try {
+      await api("/lists", { method: "POST", body: JSON.stringify({ name, description: desc }) });
+      setName("");
+      setDesc("");
+      load();
+    } catch (e) {
+      setError(String(e?.message || e));
+    }
   };
   const del = async (id) => {
     await api(`/lists/${id}`, { method: "DELETE" });
@@ -756,6 +1015,8 @@ function Lists() {
   return (
     <div className="card">
       <h2>Listas de lectura</h2>
+      {!premium && <p className="muted">Plan gratuito: hasta 3 listas. Con Premium, ilimitadas.</p>}
+      {error && <p className="err">{error}</p>}
       <div className="row">
         <input className="text" placeholder="Nombre de la lista" value={name} onChange={(e) => setName(e.target.value)} />
         <input className="text" placeholder="Descripcion (opcional)" value={desc} onChange={(e) => setDesc(e.target.value)} />

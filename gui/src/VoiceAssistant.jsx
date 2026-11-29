@@ -3,7 +3,7 @@ import Icon from "./icons";
 
 const OPEN_KEY = "voice-assistant-open";
 
-export default function VoiceAssistant({ ws, settings }) {
+export default function VoiceAssistant({ ws, settings, premium }) {
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === "1");
   const [turns, setTurns] = useState([]);
   const [draft, setDraft] = useState("");
@@ -85,6 +85,10 @@ export default function VoiceAssistant({ ws, settings }) {
   const send = (text) => {
     const clean = String(text || "").trim();
     if (!clean) return;
+    if (!premium) {
+      setNotice("El asistente IA es exclusivo del plan Premium.");
+      return;
+    }
     if (!ws) {
       setNotice("El asistente no está conectado.");
       return;

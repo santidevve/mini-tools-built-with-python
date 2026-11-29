@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.join(here, "..", "data");
 const stateFile = path.join(dataDir, "state.json");
+const legacyFile = path.join(dataDir, "state.legacy.json");
 
 const DEFAULT_SOURCES = [
   { id: "archive", name: "Internet Archive", base_url: "https://archive.org", allowed: true, kind: "Public Domain" },
@@ -44,9 +45,25 @@ function save(state) {
 
 export class Store {
   constructor() {
+    this.migrate();
     this.state = load();
     this.state.lists = Array.isArray(this.state.lists) ? this.state.lists : [];
     this.backfillSourceIds();
+  }
+
+  migrate() {
+    if (!existsSync(stateFile) || existsSync(legacyFile)) return;
+    try {
+      const raw = JSON.parse(readFileSync(stateFile, "utf8")) || {};
+      const hasData = (raw.jobs || []).length > 0 || (raw.lists || []).length > 0;
+      if (!hasData) return;
+      renameSync(stateFile, legacyFile);
+      mkdirSync(dataDir, { recursive: true });
+      writeFileSync(stateFile, JSON.stringify(blank(), null, 2));
+      console.log("Datos locales archivados en data/state.legacy.json (modelo por usuario).");
+    } catch {
+      /* ignore corrupt state */
+    }
   }
 
   backfillSourceIds() {
@@ -97,17 +114,22 @@ export class Store {
     return this.state.sources.length < before;
   }
 
-  getJobs() {
-    return this.state.jobs;
+  getJobs(uid) {
+    if (!uid) return this.state.jobs;
+    return this.state.jobs.filter((j) => j.user_id === uid);
   }
 
-  getJob(id) {
-    return this.state.jobs.find((j) => j.id === id);
+  getJob(id, uid) {
+    const job = this.state.jobs.find((j) => j.id === id);
+    if (!job) return null;
+    if (uid && job.user_id !== uid) return null;
+    return job;
   }
 
-  getLibrary() {
+  getLibrary(uid) {
     return this.state.jobs
       .filter((j) => j.status === "done")
+      .filter((j) => !uid || j.user_id === uid)
       .map((j) => {
         const b = j.book || {};
         return {
@@ -127,8 +149,9 @@ export class Store {
       });
   }
 
-  getLists() {
-    return this.state.lists;
+  getLists(uid) {
+    if (!uid) return this.state.lists;
+    return this.state.lists.filter((l) => l.user_id === uid);
   }
 
   addList(list) {
@@ -137,6 +160,7 @@ export class Store {
       name: list.name,
       description: list.description || "",
       items: Array.isArray(list.items) ? list.items : [],
+      user_id: list.user_id || null,
       created_at: new Date().toISOString(),
     };
     this.state.lists.push(item);
@@ -144,17 +168,17 @@ export class Store {
     return item;
   }
 
-  updateList(id, patch) {
-    const list = this.state.lists.find((l) => l.id === id);
+  updateList(id, patch, uid) {
+    const list = this.state.lists.find((l) => l.id === id && (!uid || l.user_id === uid));
     if (!list) return null;
     Object.assign(list, patch);
     this.persist();
     return list;
   }
 
-  removeList(id) {
+  removeList(id, uid) {
     const before = this.state.lists.length;
-    this.state.lists = this.state.lists.filter((l) => l.id !== id);
+    this.state.lists = this.state.lists.filter((l) => !(l.id === id && (!uid || l.user_id === uid)));
     this.persist();
     return this.state.lists.length < before;
   }
