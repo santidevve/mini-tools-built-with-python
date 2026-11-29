@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Icon from "./icons";
+import { runAssistantTurn } from "./assistant";
 
 const OPEN_KEY = "voice-assistant-open";
 
@@ -82,14 +83,33 @@ export default function VoiceAssistant({ ws, settings }) {
     [settings?.voiceName, supported]
   );
 
-  const send = (text) => {
+  const send = async (text) => {
     const clean = String(text || "").trim();
-    if (!clean || !ws) return;
+    if (!clean) return;
+    const history = [
+      ...turns.filter((t) => t.role !== "tool").map((t) => ({ role: t.role, text: t.text })),
+      { role: "user", text: clean },
+    ];
     setTurns((prev) => [...prev, { role: "user", text: clean }]);
     setDraft("");
     setNotice("");
     setThinking(true);
-    ws.send(JSON.stringify({ type: "chat.send", payload: { text: clean } }));
+    try {
+      const reply = await runAssistantTurn({ messages: history });
+      if (reply.tools?.length) {
+        setTurns((prev) => [...prev, ...reply.tools.map((t) => ({ role: "tool", text: t }))]);
+      }
+      setTurns((prev) => [...prev, { role: "assistant", text: reply.text }]);
+      if (autoSpeak) speak(reply.text);
+    } catch (e) {
+      if (ws) {
+        ws.send(JSON.stringify({ type: "chat.send", payload: { text: clean } }));
+      } else {
+        setNotice(String(e?.message || e));
+      }
+    } finally {
+      setThinking(false);
+    }
   };
 
   const stopRecognition = () => {
