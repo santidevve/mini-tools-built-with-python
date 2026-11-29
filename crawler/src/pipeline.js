@@ -19,7 +19,7 @@ const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 export class Manager {
   constructor({ emit } = {}) {
     this.store = new Store();
-    this.agent = new AIAgent();
+    this.agent = new AIAgent({ model: this.store.getSettings().model });
     this.emit = emit || (() => {});
     this.running = new Set();
     this.controllers = new Map();

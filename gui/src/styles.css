@@ -339,3 +339,105 @@ label.check { flex-direction: row; align-items: center; gap: 8px; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--panel-3); border-radius: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+.fab {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  padding: 0;
+  font-size: 22px;
+  line-height: 1;
+  z-index: 60;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border-color: transparent;
+  box-shadow: 0 8px 24px rgba(109, 139, 255, 0.45);
+}
+.fab:hover { transform: translateY(-2px) scale(1.04); }
+
+.voice-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 84px;
+  width: min(380px, calc(100vw - 32px));
+  max-height: min(560px, calc(100vh - 120px));
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  z-index: 60;
+  overflow: hidden;
+}
+.voice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.voice-head strong { font-size: 14px; }
+.voice-head .icon {
+  margin-left: auto;
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 4px 8px;
+  font-size: 14px;
+}
+.voice-head .icon + .icon { margin-left: 0; }
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.dot.live { background: var(--danger); animation: pulse 1s infinite; }
+.dot.busy { background: var(--warn); animation: pulse 1s infinite; }
+@keyframes pulse { 50% { opacity: 0.25; } }
+
+.voice-log {
+  flex: 1;
+  overflow: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bubble {
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  max-width: 88%;
+}
+.bubble.user { align-self: flex-end; background: rgba(109, 139, 255, 0.16); border-color: rgba(109, 139, 255, 0.4); }
+.bubble.assistant { align-self: flex-start; }
+.bubble.tool {
+  align-self: flex-start;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  border-style: dashed;
+  padding: 4px 9px;
+}
+.bubble.error { align-self: flex-start; color: var(--danger); border-color: rgba(226, 87, 76, 0.4); }
+
+.voice-input {
+  display: flex;
+  gap: 6px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+}
+.voice-input .text { padding: 8px 10px; font-size: 13px; }
+.voice-input .mic { padding: 8px 10px; }
+.voice-input .mic.active {
+  border-color: var(--danger);
+  background: rgba(226, 87, 76, 0.15);
+  animation: pulse 1s infinite;
+}
+.voice-input .primary { padding: 8px 12px; font-size: 13px; }

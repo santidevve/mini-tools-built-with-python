@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { Manager } from "./pipeline.js";
 import { groupByWork } from "./work.js";
+import { ChatSession } from "./chat.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, "..");
@@ -145,8 +146,42 @@ app.use(express.static(GUI_DIST));
 
 const server = createServer(app);
 wss = new WebSocketServer({ server, path: "/ws" });
+wss.on("error", (err) => console.error(`WS error: ${err?.message || err}`));
 wss.on("connection", (ws) => {
-  ws.send(JSON.stringify({ type: "snapshot", payload: { jobs: manager.getJobs(), settings: manager.store.getSettings() } }));
+  const settings = manager.store.getSettings();
+  const session = new ChatSession({
+    manager,
+    model: settings.model,
+    send: (type, payload) => {
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type, payload }));
+    },
+  });
+  ws.send(JSON.stringify({ type: "snapshot", payload: { jobs: manager.getJobs(), settings } }));
+  ws.send(
+    JSON.stringify({
+      type: "chat.session",
+      payload: { sessionId: `sess-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` },
+    })
+  );
+  ws.on("message", async (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    if (msg?.type === "chat.send") await session.handleTurn(msg.payload?.text);
+    else if (msg?.type === "chat.reset") session.reset();
+  });
+  ws.on("error", () => {});
+});
+
+server.on("error", (err) => {
+  if (err?.code === "EADDRINUSE") {
+    console.error(`Port ${PORT} already in use. Stop the other process or set CRAWLER_PORT.`);
+    process.exit(1);
+  }
+  throw err;
 });
 
 server.listen(PORT, "127.0.0.1", () => {

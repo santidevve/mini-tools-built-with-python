@@ -17,7 +17,14 @@ function blank() {
     jobs: [],
     sources: DEFAULT_SOURCES,
     lists: [],
-    settings: { model: "llama-3.3-70b-versatile", headless: true, maxParallel: 2, idleTimeout: 60000 },
+    settings: {
+      model: "llama-3.3-70b-versatile",
+      headless: true,
+      maxParallel: 2,
+      idleTimeout: 60000,
+      voiceAutoSpeak: true,
+      voiceName: null,
+    },
   };
 }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { driver } from "driver.js";
 import "driver.js/dist/driver.css";
+import VoiceAssistant from "./VoiceAssistant";
 
 const STATUS_LABEL = {
   queued: "En cola",
@@ -48,6 +49,7 @@ export default function App() {
   const [health, setHealth] = useState(null);
   const [reading, setReading] = useState(null);
   const wsRef = useRef(null);
+  const [ws, setWs] = useState(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -70,6 +72,7 @@ export default function App() {
     refresh();
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
     wsRef.current = ws;
+    setWs(ws);
     ws.onmessage = (ev) => {
       let msg;
       try {
@@ -251,6 +254,7 @@ export default function App() {
       {tab === "sources" && <Sources sources={sources} onChanged={refresh} />}
       {tab === "settings" && <Settings settings={settings} onSave={async (patch) => { await api("/settings", { method: "PUT", body: JSON.stringify(patch) }); refresh(); }} />}
       {reading && <Reader item={reading} onClose={() => setReading(null)} />}
+      <VoiceAssistant ws={ws} settings={settings} />
     </div>
   );
 
@@ -445,9 +449,26 @@ function Settings({ settings, onSave }) {
           onChange={(e) => setForm({ ...form, idleTimeout: Number(e.target.value) })}
         />
       </label>
-      <label className="check">
+<label className="check">
         <input type="checkbox" checked={form.headless ?? true} onChange={(e) => setForm({ ...form, headless: e.target.checked })} />
         Navegador headless
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={form.voiceAutoSpeak ?? true}
+          onChange={(e) => setForm({ ...form, voiceAutoSpeak: e.target.checked })}
+        />
+        Leer las respuestas del asistente en voz alta
+      </label>
+      <label>
+        Nombre de la voz (opcional)
+        <input
+          className="text"
+          placeholder="Ej: Microsoft Helena"
+          value={form.voiceName ?? ""}
+          onChange={(e) => setForm({ ...form, voiceName: e.target.value || null })}
+        />
       </label>
       <button className="primary" onClick={() => onSave(form)}>
         Guardar
