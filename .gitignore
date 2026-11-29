@@ -29,6 +29,13 @@ staticfiles/
 # Environment / secrets
 .env
 .env.*
+!.env.example
+!crawler/.env.example
+!gui/.env.example
+crawler/secrets/
+crawler/data/
+crawler/downloads/
+crawler/screenshots/
 
 # Vercel
 .vercel
