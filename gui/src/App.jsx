@@ -3,6 +3,7 @@ import { driver } from "driver.js";
 import "driver.js/dist/driver.css";
 import VoiceAssistant from "./VoiceAssistant";
 import Icon from "./icons";
+import { auth, googleProvider, onAuthStateChanged, signInWithPopup, signOut } from "./firebase";
 
 const STATUS_LABEL = {
   queued: "En cola",
@@ -51,6 +52,15 @@ export default function App() {
   const [reading, setReading] = useState(null);
   const wsRef = useRef(null);
   const [ws, setWs] = useState(null);
+  const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  useEffect(() => {
+    return onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setAuthReady(true);
+    });
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -139,12 +149,26 @@ export default function App() {
     rec.start();
   };
 
-  const activeJob = jobs.find((j) => j.id === selected) || jobs[0] || null;
+const activeJob = jobs.find((j) => j.id === selected) || jobs[0] || null;
+
+  if (!authReady) return <div className="login"><p className="muted">Cargando…</p></div>;
+  if (!user) return <Login />;
 
   return (
     <div className="app">
       <header className="topbar">
 <h1>OpenBooks</h1>
+        <div className="user-chip">
+          {user.photoURL ? (
+            <img src={user.photoURL} alt="" />
+          ) : (
+            <span className="avatar">{(user.displayName || user.email || "?").slice(0, 1)}</span>
+          )}
+          <span className="name">{user.displayName || user.email}</span>
+          <button onClick={() => signOut(auth)} title="Cerrar sesion">
+            Salir
+          </button>
+        </div>
         <div className="health">
           {health ? (
             <span className={health.ai ? "pill ok" : "pill warn"}>
@@ -482,6 +506,36 @@ function Settings({ settings, onSave }) {
     </div>
   );
 }
+function Login() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const go = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (e) {
+      setError(String(e?.message || e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="login">
+      <div className="login-card">
+        <h1>OpenBooks</h1>
+        <p className="muted">Busca y descarga libros abiertos. Inicia sesion para continuar.</p>
+        <button className="primary" onClick={go} disabled={busy}>
+          <Icon name="globe" size={16} />
+          {busy ? "Conectando…" : "Continuar con Google"}
+        </button>
+        {error && <p className="err">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
 function Library({ onRead }) {
   const [groups, setGroups] = useState([]);
   useEffect(() => {

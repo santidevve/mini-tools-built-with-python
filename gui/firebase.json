@@ -1,0 +1,16 @@
+{
+  "hosting": {
+    "public": "dist",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "rewrites": [{ "source": "**", "destination": "/index.html" }]
+  },
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "OpenBooks",
+        "supportEmail": "santiagojosehernandez@gmail.com",
+        "authorizedRedirectUris": ["http://localhost:4310", "http://localhost:5173"]
+      }
+    }
+  }
+}
