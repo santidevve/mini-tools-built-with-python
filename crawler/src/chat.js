@@ -111,13 +111,7 @@ export class ChatSession {
   }
 
   async run() {
-    if (this.apiKey) {
-      try {
-        return await this.runWithTools();
-      } catch {
-        /* fall through to heuristic */
-      }
-    }
+    if (this.apiKey) return this.runWithTools();
     return this.runHeuristic();
   }
 

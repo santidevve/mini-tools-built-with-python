@@ -170,8 +170,11 @@ wss.on("connection", (ws) => {
     } catch {
       return;
     }
-    if (msg?.type === "chat.send") await session.handleTurn(msg.payload?.text);
-    else if (msg?.type === "chat.reset") session.reset();
+    if (msg?.type === "chat.send") {
+      const key = String(msg.payload?.apiKey || "").trim();
+      if (key) session.apiKey = key;
+      await session.handleTurn(msg.payload?.text);
+    } else if (msg?.type === "chat.reset") session.reset();
   });
   ws.on("error", () => {});
 });

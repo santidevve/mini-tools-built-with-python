@@ -451,6 +451,7 @@ function Sources({ sources, onChanged }) {
 
 function Settings({ settings, onSave }) {
   const [form, setForm] = useState(settings);
+  const [groqKey, setGroqKey] = useState(() => localStorage.getItem("groq-api-key") || "");
   useEffect(() => setForm(settings), [settings]);
   return (
     <div className="card">
@@ -499,6 +500,20 @@ function Settings({ settings, onSave }) {
           value={form.voiceName ?? ""}
           onChange={(e) => setForm({ ...form, voiceName: e.target.value || null })}
         />
+      </label>
+      <label>
+        Tu API key de Groq (opcional)
+        <input
+          className="text"
+          type="password"
+          placeholder="gsk_..."
+          value={groqKey}
+          onChange={(e) => {
+            setGroqKey(e.target.value);
+            localStorage.setItem("groq-api-key", e.target.value.trim());
+          }}
+        />
+        <small>Se guarda solo en este navegador y se envía al servidor local en cada petición.</small>
       </label>
       <button className="primary" onClick={() => onSave(form)}>
         Guardar
